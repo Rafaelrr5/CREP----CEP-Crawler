@@ -1,6 +1,6 @@
-# CEP Crawler
+# Cep Crawler: CREP
 
-[![CI](https://github.com/Rafaelrr5/CREP----CEP-Crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/Rafaelrr5/CREP----CEP-Crawler/actions/workflows/ci.yml)
+[![CI](https://github.com/Rafaelrr5/Cep-Crawler-CREP/actions/workflows/ci.yml/badge.svg)](https://github.com/Rafaelrr5/Cep-Crawler-CREP/actions/workflows/ci.yml)
 
 API que recebe um intervalo de CEPs (até 10.000), consulta cada um no [ViaCEP](https://viacep.com.br) em segundo plano e guarda os resultados. A resposta sai na hora, com um `crawl_id` para acompanhar o progresso.
 
