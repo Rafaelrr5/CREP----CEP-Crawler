@@ -38,4 +38,9 @@ export const getRedisClient = (): Redis | null => {
   return redisClient;
 };
 
+export const closeRedis = (): void => {
+  redisClient?.disconnect();
+  redisClient = null;
+};
+
 export default getRedisClient;

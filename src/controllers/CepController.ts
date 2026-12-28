@@ -1,10 +1,10 @@
 import { Request, Response } from 'express';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { CrawlService } from '../services/CrawlService';
 import { validateCepRange, generateCepRange, normalizeCep } from '../utils/cepUtils';
 import logger from '../utils/logger';
 
-const crawlService = new CrawlService();
+export const crawlService = new CrawlService();
 
 export class CepController {
   /**
@@ -13,7 +13,7 @@ export class CepController {
    */
   async startCrawl(req: Request, res: Response): Promise<void> {
     try {
-      const { cep_start, cep_end } = req.body;
+      const { cep_start, cep_end } = req.body ?? {};
 
       // Validações
       if (!cep_start || !cep_end) {
@@ -32,7 +32,7 @@ export class CepController {
       }
 
       // Gerar crawl_id único
-      const crawlId = uuidv4();
+      const crawlId = randomUUID();
 
       // Normalizar CEPs
       const cepStartNormalized = normalizeCep(cep_start);
@@ -43,12 +43,8 @@ export class CepController {
 
       logger.info({ crawlId, total: ceps.length }, 'Iniciando crawl');
 
-      // Processar assincronamente (não aguardar)
-      crawlService
-        .startCrawl(crawlId, cepStartNormalized, cepEndNormalized, ceps)
-        .catch((error) => {
-          logger.error({ err: error, crawlId }, 'Erro ao processar crawl');
-        });
+      // Aguarda só o registro do crawl; o envio para a fila segue em segundo plano
+      await crawlService.startCrawl(crawlId, cepStartNormalized, cepEndNormalized, ceps);
 
       // Responder imediatamente com 202 Accepted
       res.status(202).json({

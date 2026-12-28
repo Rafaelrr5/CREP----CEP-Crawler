@@ -18,17 +18,17 @@ export class CrawlRepository {
       updated_at: new Date(),
     };
 
-    await this.getCollection().insertOne(crawl as any);
+    await this.getCollection().insertOne(crawl);
     return crawl;
   }
 
   async findById(crawlId: string): Promise<Crawl | null> {
-    return this.getCollection().findOne({ _id: crawlId } as any);
+    return this.getCollection().findOne({ _id: crawlId });
   }
 
   async updateStatus(crawlId: string, status: CrawlStatus): Promise<void> {
     await this.getCollection().updateOne(
-      { _id: crawlId } as any,
+      { _id: crawlId },
       {
         $set: {
           status,
@@ -38,50 +38,66 @@ export class CrawlRepository {
     );
   }
 
-  async incrementProcessed(crawlId: string, success: boolean): Promise<void> {
-    const update = success
-      ? { $inc: { processed: 1, success: 1 } }
-      : { $inc: { processed: 1, error: 1 } };
-
+  async markRunning(crawlId: string): Promise<void> {
     await this.getCollection().updateOne(
-      { _id: crawlId } as any,
+      { _id: crawlId, status: 'pending' },
+      { $set: { status: 'running', updated_at: new Date() } }
+    );
+  }
+
+  /**
+   * Atualiza os contadores com o total já gravado em cep_results.
+   * Resultados só são inseridos, então as contagens só crescem: com $max, um worker
+   * atrasado nunca sobrescreve um valor mais novo.
+   */
+  async syncCounters(crawlId: string, counts: { success: number; error: number }): Promise<void> {
+    await this.getCollection().updateOne(
+      { _id: crawlId },
       {
-        ...update,
+        $max: { ...counts, processed: counts.success + counts.error },
         $set: { updated_at: new Date() },
       }
     );
   }
 
-  async checkIfFinished(crawlId: string): Promise<Crawl | null> {
-    const result = await this.getCollection().findOneAndUpdate(
+  /**
+   * Marca o crawl como concluído se todos os CEPs foram processados.
+   * Só uma chamada recebe o crawl de volta; as demais recebem null.
+   */
+  async finishIfComplete(crawlId: string): Promise<Crawl | null> {
+    return this.getCollection().findOneAndUpdate(
       {
         _id: crawlId,
         status: { $ne: 'finished' },
         $expr: { $gte: ['$processed', '$total'] },
-      } as any,
-      {
-        $set: { status: 'finished', updated_at: new Date() },
       },
+      { $set: { status: 'finished', updated_at: new Date() } },
       { returnDocument: 'after' }
     );
-
-    const value = (result as any)?.value as Crawl | undefined;
-    return value ?? null;
-  }
-
-  async setRunning(crawlId: string): Promise<void> {
-    await this.updateStatus(crawlId, 'running');
   }
 
   async getSummary(limitRecent: number = 10): Promise<{
     totals: Record<string, number>;
-    aggregate: { totalCrawls: number; totalProcessed: number; totalSuccess: number; totalErrors: number };
+    aggregate: {
+      totalCrawls: number;
+      totalProcessed: number;
+      totalSuccess: number;
+      totalErrors: number;
+    };
     recent: Crawl[];
   }> {
     const [byStatus, recent, totalCrawls] = await Promise.all([
       this.getCollection()
         .aggregate([
-          { $group: { _id: '$status', count: { $sum: 1 }, processed: { $sum: '$processed' }, success: { $sum: '$success' }, error: { $sum: '$error' } } },
+          {
+            $group: {
+              _id: '$status',
+              count: { $sum: 1 },
+              processed: { $sum: '$processed' },
+              success: { $sum: '$success' },
+              error: { $sum: '$error' },
+            },
+          },
         ])
         .toArray(),
       this.getCollection().find().sort({ created_at: -1 }).limit(limitRecent).toArray(),

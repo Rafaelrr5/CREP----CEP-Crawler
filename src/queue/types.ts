@@ -3,17 +3,17 @@ export interface CepMessage {
   cep: string;
 }
 
-export const createCepMessage = (crawlId: string, cep: string): CepMessage => {
-  return {
-    crawl_id: crawlId,
-    cep,
-  };
-};
+export const createCepMessage = (crawlId: string, cep: string): CepMessage => ({
+  crawl_id: crawlId,
+  cep,
+});
 
-export const parseCepMessage = (messageBody: string): CepMessage => {
+/** Devolve null se o corpo não for uma mensagem de CEP. */
+export const parseCepMessage = (messageBody: string | undefined): CepMessage | null => {
   try {
-    return JSON.parse(messageBody);
-  } catch (error) {
-    throw new Error(`Mensagem inválida: ${messageBody}`);
+    const body = JSON.parse(messageBody ?? '');
+    return typeof body?.crawl_id === 'string' && typeof body?.cep === 'string' ? body : null;
+  } catch {
+    return null;
   }
 };

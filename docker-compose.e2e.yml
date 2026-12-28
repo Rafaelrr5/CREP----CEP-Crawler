@@ -1,0 +1,17 @@
+# Troca o ViaCEP real por um falso e recebe o webhook. Uso: npm run e2e
+x-env: &env
+  VIACEP_BASE_URL: http://viacep-stub:4000/ws
+  WEBHOOK_URLS: http://viacep-stub:4000/webhook
+
+services:
+  worker:
+    environment: *env
+  worker-dlq:
+    environment: *env
+  viacep-stub:
+    image: node:22-alpine
+    command: ['node', '/viacep-stub.mjs']
+    ports:
+      - '127.0.0.1:4000:4000'
+    volumes:
+      - ./e2e/viacep-stub.mjs:/viacep-stub.mjs:ro

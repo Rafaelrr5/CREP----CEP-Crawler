@@ -1,20 +1,21 @@
 import { Collection } from 'mongodb';
 import { getDatabase } from '../config/database';
-import { CepResult, CreateCepResultInput } from '../models/CepResult';
+import { CepResult, CepResultStatus, CreateCepResultInput } from '../models/CepResult';
 
 export class CepResultRepository {
   private getCollection(): Collection<CepResult> {
     return getDatabase().collection<CepResult>('cep_results');
   }
 
-  async create(input: CreateCepResultInput): Promise<CepResult> {
-    const cepResult: CepResult = {
-      ...input,
-      processed_at: new Date(),
-    };
-
-    await this.getCollection().insertOne(cepResult as any);
-    return cepResult;
+  /**
+   * Grava o resultado do CEP. Se ele já existe (mensagem entregue de novo), não faz nada.
+   */
+  async createIfAbsent({ crawl_id, cep, ...input }: CreateCepResultInput): Promise<void> {
+    await this.getCollection().updateOne(
+      { crawl_id, cep },
+      { $setOnInsert: { ...input, processed_at: new Date() } },
+      { upsert: true }
+    );
   }
 
   async findByCrawlId(
@@ -27,7 +28,7 @@ export class CepResultRepository {
     const [data, total] = await Promise.all([
       this.getCollection()
         .find({ crawl_id: crawlId })
-        .sort({ processed_at: -1 })
+        .sort({ cep: 1 })
         .skip(skip)
         .limit(limit)
         .toArray(),
@@ -37,11 +38,10 @@ export class CepResultRepository {
     return { data, total };
   }
 
-  async findByCep(crawlId: string, cep: string): Promise<CepResult | null> {
-    return this.getCollection().findOne({ crawl_id: crawlId, cep });
-  }
-
-  async countByStatus(crawlId: string, status: 'success' | 'error'): Promise<number> {
-    return this.getCollection().countDocuments({ crawl_id: crawlId, status });
+  async countByStatus(crawlId: string): Promise<{ success: number; error: number }> {
+    const count = (status: CepResultStatus) =>
+      this.getCollection().countDocuments({ crawl_id: crawlId, status });
+    const [success, error] = await Promise.all([count('success'), count('error')]);
+    return { success, error };
   }
 }

@@ -1,6 +1,7 @@
 import { MongoClient, Db } from 'mongodb';
 import logger from '../utils/logger';
 
+let client: MongoClient | null = null;
 let db: Db | null = null;
 
 export const connectToDatabase = async (): Promise<Db> => {
@@ -11,7 +12,7 @@ export const connectToDatabase = async (): Promise<Db> => {
   const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/cep_crawler';
 
   try {
-    const client = await MongoClient.connect(mongoUri);
+    client = await MongoClient.connect(mongoUri);
     db = client.db();
 
     logger.info('Conectado ao MongoDB com sucesso');
@@ -26,26 +27,21 @@ export const connectToDatabase = async (): Promise<Db> => {
   }
 };
 
+export const closeDatabase = async (): Promise<void> => {
+  await client?.close();
+  client = null;
+  db = null;
+};
+
 const createIndexes = async (database: Db) => {
-  try {
-    // Índices para a collection crawls
-    await database.collection('crawls').createIndexes([
-      { key: { status: 1 } },
-      { key: { created_at: -1 } },
-    ]);
+  await database.collection('crawls').createIndexes([{ key: { created_at: -1 } }]);
 
-    // Índices para a collection cep_results
-    await database.collection('cep_results').createIndexes([
-      { key: { crawl_id: 1 } },
-      { key: { cep: 1 } },
-      { key: { status: 1 } },
-      { key: { crawl_id: 1, status: 1 } },
-    ]);
-
-    logger.info('Índices criados com sucesso');
-  } catch (error) {
-    logger.warn({ err: error }, 'Erro ao criar índices');
-  }
+  await database.collection('cep_results').createIndexes([
+    // Garante um resultado por CEP mesmo quando a fila entrega a mensagem duas vezes
+    { key: { crawl_id: 1, cep: 1 }, unique: true },
+    // Cobre a contagem por status que alimenta os contadores do crawl
+    { key: { crawl_id: 1, status: 1 } },
+  ]);
 };
 
 export const getDatabase = (): Db => {

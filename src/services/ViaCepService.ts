@@ -39,8 +39,8 @@ export class ViaCepService {
         },
       });
 
-      // ViaCEP retorna { erro: true } quando o CEP não existe
-      if (response.data.erro === true) {
+      // Para CEP inexistente o ViaCEP responde 200 com { "erro": "true" } (string; já foi booleano)
+      if (String(response.data.erro) === 'true') {
         if (redis) {
           await this.setCache(redis, cacheKey, null, CACHE_NULL_TTL_SECONDS);
         }
@@ -68,7 +68,12 @@ export class ViaCepService {
     }
   }
 
-  private async setCache(redis: ReturnType<typeof getRedisClient>, key: string, value: ViaCepData | null, ttl: number) {
+  private async setCache(
+    redis: ReturnType<typeof getRedisClient>,
+    key: string,
+    value: ViaCepData | null,
+    ttl: number
+  ) {
     if (!redis) return;
 
     try {
