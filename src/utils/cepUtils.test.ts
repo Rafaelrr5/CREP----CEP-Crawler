@@ -11,6 +11,9 @@ describe('cepUtils', () => {
       expect(isValidCepFormat('1234567')).toBe(false);
       expect(isValidCepFormat('123456789')).toBe(false);
       expect(isValidCepFormat('abcdefgh')).toBe(false);
+      expect(isValidCepFormat('abc12345678')).toBe(false);
+      expect(isValidCepFormat(12345678)).toBe(false);
+      expect(isValidCepFormat(undefined)).toBe(false);
     });
   });
 
@@ -32,7 +35,9 @@ describe('cepUtils', () => {
     });
 
     it('should throw error if start is greater than end', () => {
-      expect(() => generateCepRange('00000002', '00000001')).toThrow('CEP inicial deve ser menor ou igual ao CEP final');
+      expect(() => generateCepRange('00000002', '00000001')).toThrow(
+        'CEP inicial deve ser menor ou igual ao CEP final'
+      );
     });
   });
 
@@ -42,20 +47,32 @@ describe('cepUtils', () => {
     });
 
     it('should return error for invalid start CEP', () => {
-      expect(validateCepRange('invalid', '00000003')).toEqual({ valid: false, error: 'CEP inicial inválido' });
+      expect(validateCepRange('invalid', '00000003')).toEqual({
+        valid: false,
+        error: 'CEP inicial inválido',
+      });
     });
 
     it('should return error for invalid end CEP', () => {
-      expect(validateCepRange('00000001', 'invalid')).toEqual({ valid: false, error: 'CEP final inválido' });
+      expect(validateCepRange('00000001', 'invalid')).toEqual({
+        valid: false,
+        error: 'CEP final inválido',
+      });
     });
 
     it('should return error if start is greater than end', () => {
-      expect(validateCepRange('00000002', '00000001')).toEqual({ valid: false, error: 'CEP inicial deve ser menor ou igual ao CEP final' });
+      expect(validateCepRange('00000002', '00000001')).toEqual({
+        valid: false,
+        error: 'CEP inicial deve ser menor ou igual ao CEP final',
+      });
     });
 
     it('should return error if range is too large', () => {
       // 10001 CEPs (excede o limite de 10.000)
-      expect(validateCepRange('00000000', '00010000')).toEqual({ valid: false, error: 'Range muito grande. Máximo de 10.000 CEPs por requisição' });
+      expect(validateCepRange('00000000', '00010000')).toEqual({
+        valid: false,
+        error: 'Range muito grande. Máximo de 10.000 CEPs por requisição',
+      });
     });
   });
 });

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import Redis from 'ioredis';
 import { ViaCepService } from './ViaCepService';
 import getRedisClient from '../config/redis';
 
@@ -35,11 +36,14 @@ describe('ViaCepService', () => {
 
     const result = await service.consultarCep('01001000');
     expect(result).toEqual(mockData);
-    expect(mockedAxios.get).toHaveBeenCalledWith(expect.stringContaining('/01001000/json/'), expect.any(Object));
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      expect.stringContaining('/01001000/json/'),
+      expect.any(Object)
+    );
   });
 
-  it('should return null if CEP does not exist (erro: true)', async () => {
-    mockedAxios.get.mockResolvedValueOnce({ data: { erro: true } });
+  it.each([true, 'true'])('should return null if CEP does not exist (erro: %p)', async (erro) => {
+    mockedAxios.get.mockResolvedValueOnce({ data: { erro } });
 
     const result = await service.consultarCep('99999999');
     expect(result).toBeNull();
@@ -53,19 +57,21 @@ describe('ViaCepService', () => {
     mockedAxios.get.mockRejectedValueOnce(new Error('Network Error'));
     mockedAxios.isAxiosError.mockReturnValue(true);
 
-    await expect(service.consultarCep('01001000')).rejects.toThrow('Erro ao consultar ViaCEP: Network Error');
+    await expect(service.consultarCep('01001000')).rejects.toThrow(
+      'Erro ao consultar ViaCEP: Network Error'
+    );
   });
 
   it('should use cache when available', async () => {
     const mockRedis = {
       get: jest.fn().mockResolvedValue(JSON.stringify({ cep: '01001-000' })),
       set: jest.fn(),
-    } as any;
-    mockedRedis.mockReturnValue(mockRedis);
+    };
+    mockedRedis.mockReturnValue(mockRedis as unknown as Redis);
 
     const result = await service.consultarCep('01001000');
 
-    expect(result).toEqual({ cep: '01001-000' } as any);
+    expect(result).toEqual({ cep: '01001-000' });
     expect(mockRedis.get).toHaveBeenCalled();
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
@@ -74,10 +80,10 @@ describe('ViaCepService', () => {
     const mockRedis = {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue('OK'),
-    } as any;
-    mockedRedis.mockReturnValue(mockRedis);
+    };
+    mockedRedis.mockReturnValue(mockRedis as unknown as Redis);
 
-    const mockData = { cep: '01001-000' } as any;
+    const mockData = { cep: '01001-000' };
     mockedAxios.get.mockResolvedValueOnce({ data: mockData });
 
     const result = await service.consultarCep('01001000');

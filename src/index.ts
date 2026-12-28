@@ -1,16 +1,14 @@
+import 'dotenv/config'; // primeiro: os módulos abaixo leem process.env ao carregar
 import express, { Application, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import rateLimit from 'express-rate-limit';
 import client from 'prom-client';
-import { connectToDatabase, getDatabase } from './config/database';
+import { closeDatabase, connectToDatabase, getDatabase } from './config/database';
 import { getQueueUrl, getSQSClient } from './config/queue';
 import { GetQueueAttributesCommand } from '@aws-sdk/client-sqs';
+import { crawlService } from './controllers/CepController';
 import cepRoutes from './routes/cepRoutes';
 import logger from './utils/logger';
-
-// Carregar variáveis de ambiente
-dotenv.config();
 
 const app: Application = express();
 const PORT = process.env.PORT || 3000;
@@ -31,15 +29,6 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: RATE_WINDOW_MS,
-  limit: RATE_MAX,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-});
-app.use(limiter);
-
 // Logging middleware
 app.use((req, _res, next) => {
   logger.info({ method: req.method, path: req.path }, 'HTTP request received');
@@ -51,7 +40,7 @@ app.use((req, res, next) => {
   const end = httpRequestDuration.startTimer();
 
   res.on('finish', () => {
-    const route = (req as any).route?.path || req.path;
+    const route = req.route?.path ?? 'unmatched';
     end({ method: req.method, route, status_code: res.statusCode });
   });
 
@@ -103,6 +92,15 @@ app.get('/health', async (_req: Request, res: Response) => {
   res.status(statusCode).json(health);
 });
 
+// Rate limiting (depois de /health e /metrics, para não bloquear o monitoramento)
+const limiter = rateLimit({
+  windowMs: RATE_WINDOW_MS,
+  limit: RATE_MAX,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+});
+app.use(limiter);
+
 // Rotas
 app.use('/cep', cepRoutes);
 app.use('/', cepRoutes);
@@ -129,29 +127,23 @@ const startServer = async () => {
     // Conectar ao MongoDB
     await connectToDatabase();
 
-    // Iniciar servidor
-    app.listen(PORT, () => {
-      logger.info({ port: PORT }, 'API rodando');
-      logger.info({ url: `http://localhost:${PORT}/health` }, 'Health check endpoint');
-      logger.info('Endpoints disponíveis: POST /cep/crawl, GET /cep/crawl/:crawl_id, GET /cep/crawl/:crawl_id/results');
-    });
+    const server = app.listen(PORT, () => logger.info({ port: PORT }, 'API rodando'));
+
+    // Para de aceitar requisições, termina os envios para a fila e só então sai
+    const shutdown = () => {
+      logger.info('Encerrando API...');
+      server.close(async () => {
+        await crawlService.drain();
+        await closeDatabase();
+      });
+      server.closeIdleConnections();
+    };
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
   } catch (error) {
     logger.fatal({ err: error }, 'Erro ao iniciar servidor');
     process.exit(1);
   }
 };
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  logger.info('Recebido SIGTERM, encerrando...');
-  process.exit(0);
-});
-
-process.on('SIGINT', () => {
-  logger.info('Recebido SIGINT, encerrando...');
-  process.exit(0);
-});
-
 startServer();
-
-export default app;

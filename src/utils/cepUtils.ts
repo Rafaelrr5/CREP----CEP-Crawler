@@ -1,10 +1,8 @@
 /**
- * Valida se uma string está no formato de CEP (8 dígitos numéricos)
+ * Valida o formato do CEP: 01001000, 01001-000 ou 01.001-000
  */
-export const isValidCepFormat = (cep: string): boolean => {
-  const cepClean = cep.replace(/\D/g, '');
-  return cepClean.length === 8 && /^\d+$/.test(cepClean);
-};
+export const isValidCepFormat = (cep: unknown): cep is string =>
+  typeof cep === 'string' && /^\d{2}\.?\d{3}-?\d{3}$/.test(cep);
 
 /**
  * Normaliza um CEP removendo caracteres não numéricos
@@ -35,7 +33,10 @@ export const generateCepRange = (cepStart: string, cepEnd: string): string[] => 
 /**
  * Valida se o range de CEPs é válido
  */
-export const validateCepRange = (cepStart: string, cepEnd: string): { valid: boolean; error?: string } => {
+export const validateCepRange = (
+  cepStart: unknown,
+  cepEnd: unknown
+): { valid: boolean; error?: string } => {
   if (!isValidCepFormat(cepStart)) {
     return { valid: false, error: 'CEP inicial inválido' };
   }

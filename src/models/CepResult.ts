@@ -14,7 +14,6 @@ export interface ViaCepData {
 }
 
 export interface CepResult {
-  _id?: string;
   crawl_id: string;
   cep: string;
   data: ViaCepData | null;

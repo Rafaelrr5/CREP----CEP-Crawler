@@ -9,6 +9,7 @@ export class CrawlService {
   private crawlRepository: CrawlRepository;
   private cepResultRepository: CepResultRepository;
   private queueProducer: QueueProducer;
+  private pendingEnqueues = new Set<Promise<void>>();
 
   constructor() {
     this.crawlRepository = new CrawlRepository();
@@ -16,34 +17,39 @@ export class CrawlService {
     this.queueProducer = new QueueProducer();
   }
 
+  /**
+   * Registra o crawl e devolve o controle. O envio para a fila continua em segundo plano.
+   */
   async startCrawl(
     crawlId: string,
     cepStart: string,
     cepEnd: string,
     ceps: string[]
   ): Promise<void> {
+    await this.crawlRepository.create({
+      _id: crawlId,
+      cep_start: cepStart,
+      cep_end: cepEnd,
+      total: ceps.length,
+    });
+
+    const enqueue = this.enqueue(crawlId, ceps).finally(() => this.pendingEnqueues.delete(enqueue));
+    this.pendingEnqueues.add(enqueue);
+  }
+
+  /** Espera os envios em andamento, para o encerramento da API não deixar crawls pela metade. */
+  async drain(): Promise<void> {
+    await Promise.all(this.pendingEnqueues);
+  }
+
+  private async enqueue(crawlId: string, ceps: string[]): Promise<void> {
     try {
-      // Criar registro do crawl no MongoDB
-      await this.crawlRepository.create({
-        _id: crawlId,
-        cep_start: cepStart,
-        cep_end: cepEnd,
-        total: ceps.length,
-      });
-
-      logger.info({ crawlId }, 'Crawl criado no banco de dados');
-
-      // Enviar mensagens para a fila em batches
       await this.queueProducer.sendBatch(crawlId, ceps);
-
-      logger.info({ crawlId, total: ceps.length }, 'Mensagens enviadas para a fila');
     } catch (error) {
-      logger.error({ err: error, crawlId }, 'Erro ao iniciar crawl');
-
-      // Marcar como falho no banco
-      await this.crawlRepository.updateStatus(crawlId, 'failed');
-
-      throw error;
+      logger.error({ err: error, crawlId }, 'Erro ao enfileirar crawl');
+      await this.crawlRepository.updateStatus(crawlId, 'failed').catch((err) => {
+        logger.error({ err, crawlId }, 'Erro ao marcar crawl como falho');
+      });
     }
   }
 

@@ -1,121 +1,87 @@
+x-app: &app
+  build: .
+  restart: unless-stopped
+  stop_grace_period: 60s # enfileirar 10.000 CEPs pode passar dos 10s padrão
+  depends_on:
+    mongodb: { condition: service_healthy }
+    elasticmq: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+x-env: &env
+  NODE_ENV: production
+  MONGODB_URI: mongodb://mongodb:27017/cep_crawler
+  REDIS_URL: redis://redis:6379
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+  SQS_ENDPOINT: http://elasticmq:9324
+  SQS_QUEUE_URL: http://elasticmq:9324/000000000000/cep-queue
+  SQS_DLQ_URL: http://elasticmq:9324/000000000000/cep-queue-dlq
+  VIACEP_BASE_URL: ${VIACEP_BASE_URL:-https://viacep.com.br/ws}
+  WEBHOOK_URLS: ${WEBHOOK_URLS:-}
+
 services:
-  # MongoDB Database
-  mongodb:
-    image: mongo:7.0
-    container_name: cep-mongodb
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongodb_data:/data/db
-    environment:
-      MONGO_INITDB_DATABASE: cep_crawler
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - cep-network
-
-  # ElasticMQ (SQS-compatible message queue)
-  elasticmq:
-    image: softwaremill/elasticmq-native:1.5.7
-    container_name: cep-elasticmq
-    ports:
-      - "9324:9324"
-      - "9325:9325"
-    volumes:
-      - ./elasticmq.conf:/opt/elasticmq.conf
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:9325/ >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - cep-network
-
-  redis:
-    image: redis:7-alpine
-    container_name: cep-redis
-    ports:
-      - "6379:6379"
-    networks:
-      - cep-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # API Service
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile.api
-    container_name: cep-api
+    <<: *app
+    environment: *env
     ports:
-      - "3000:3000"
-    environment:
-      - PORT=3000
-      - NODE_ENV=production
-      - MONGODB_URI=mongodb://mongodb:27017/cep_crawler
-      - REDIS_URL=redis://redis:6379
-      - AWS_REGION=us-east-1
-      - AWS_ACCESS_KEY_ID=local
-      - AWS_SECRET_ACCESS_KEY=local
-      - SQS_ENDPOINT=http://elasticmq:9324
-      - SQS_QUEUE_URL=http://elasticmq:9324/000000000000/cep-queue
-      - API_RATE_LIMIT_WINDOW_MS=60000
-      - API_RATE_LIMIT_MAX=200
-    depends_on:
-      mongodb:
-        condition: service_healthy
-      elasticmq:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - cep-network
-    restart: unless-stopped
+      - '3000:3000'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
-  # Worker Service
   worker:
-    build:
-      context: .
-      dockerfile: Dockerfile.worker
-    environment:
-      - NODE_ENV=production
-      - MONGODB_URI=mongodb://mongodb:27017/cep_crawler
-      - REDIS_URL=redis://redis:6379
-      - AWS_REGION=us-east-1
-      - AWS_ACCESS_KEY_ID=local
-      - AWS_SECRET_ACCESS_KEY=local
-      - SQS_ENDPOINT=http://elasticmq:9324
-      - SQS_QUEUE_URL=http://elasticmq:9324/000000000000/cep-queue
-      - WORKER_CONCURRENCY=10
-      - WORKER_MAX_RETRIES=3
-      - WORKER_RETRY_DELAY_MS=1000
-      - VIACEP_BASE_URL=https://viacep.com.br/ws
-      - VIACEP_RATE_LIMIT=10
-      - REDIS_TTL_SECONDS=86400
-      - REDIS_NULL_TTL_SECONDS=600
-    depends_on:
-      mongodb:
-        condition: service_healthy
-      elasticmq:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - cep-network
-    restart: unless-stopped
+    <<: *app
+    command: ['node', 'dist/workers/cepWorker.js']
+    environment: *env
     deploy:
       replicas: 2
 
+  # Fecha os CEPs que falharam em todas as tentativas; sem ele o crawl nunca terminaria
+  worker-dlq:
+    <<: *app
+    command: ['node', 'dist/workers/cepWorker.js']
+    environment:
+      <<: *env
+      WORKER_QUEUE_TYPE: dlq
+
+  # Banco, fila e cache não têm senha: as portas só abrem para a própria máquina
+  mongodb:
+    image: mongo:7.0
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping").ok']
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.5.7
+    ports:
+      - '127.0.0.1:9324:9324'
+      - '127.0.0.1:9325:9325'
+    volumes:
+      - ./elasticmq.conf:/opt/elasticmq.conf:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:9325/ >/dev/null 2>&1']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '127.0.0.1:6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   mongodb_data:
-    driver: local
-
-networks:
-  cep-network:
-    driver: bridge
